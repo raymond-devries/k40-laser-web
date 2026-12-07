@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K40 Laser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f4f4f2; --panel: #fff; --ink: #1d1d1f; --muted: #6b6b70; --line: #dcdcd8;
+    --accent: #2457d6; --cut: #e0352b; --eng: #2457d6; --ok: #1f8a4c; --warn: #b7791f;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); height: 100vh; display: grid; grid-template-columns: 330px 1fr; grid-template-rows: 1fr auto; }
+  aside { grid-row: 1 / 3; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  main { position: relative; overflow: hidden; }
+  footer { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px; display: flex; gap: 12px; align-items: center; min-height: 40px; }
+  h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+  section { display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  label.f { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+  input[type=number] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); }
+  input:disabled { background: #f0f0ee; color: var(--muted); }
+  button { font: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fafaf8; color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #b9b9b4; background: #f0f0ec; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { background: #1c47b3; }
+  button.big { padding: 12px; font-size: 15px; font-weight: 600; }
+  button.stop { background: var(--cut); color: #fff; border-color: var(--cut); }
+  button.stop:hover:not(:disabled) { background: #b8271f; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #c4c4c0; display: inline-block; }
+  .dot.on { background: var(--ok); } .dot.busy { background: var(--warn); }
+  .op { display: grid; grid-template-columns: 18px 1fr 74px 56px; gap: 6px; align-items: center; font-size: 13px; }
+  .op .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+  .op.head { font-size: 11px; color: var(--muted); }
+  .op.none { color: var(--muted); }
+  .jog { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  #file-name { font-weight: 600; word-break: break-all; }
+  #msg { flex: 1; } #err { color: var(--cut); font-weight: 600; }
+  #pos { font-variant-numeric: tabular-nums; color: var(--muted); }
+  svg#bed { width: 100%; height: 100%; display: block; touch-action: none; }
+  #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(36,87,214,.08); border: 3px dashed var(--accent); font-size: 18px; color: var(--accent); pointer-events: none; }
+  #design { cursor: grab; } #design.dragging { cursor: grabbing; }
+  .runbar { position: sticky; bottom: -16px; margin: auto -16px -16px; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+  label.check { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+  #host { position: absolute; left: -100000px; top: 0; pointer-events: none; } /* not visibility:hidden: children inherit it and would be skipped */
+</style>
+</head>
+<body>
+<aside>
+  <h1><span class="dot" id="conn-dot" aria-hidden="true"></span> K40 Laser</h1>
+
+  <section aria-labelledby="h-machine">
+    <h2 id="h-machine">Machine</h2>
+    <div class="row">
+      <button id="btn-connect" class="primary">Connect &amp; home</button>
+      <button id="btn-home" data-needs="idle">Home</button>
+      <button id="btn-unlock" data-needs="idle" title="Release the motors so the head can be moved by hand">Unlock</button>
+    </div>
+    <div class="row">
+      <label class="f">Jog step (mm)
+        <select id="jog-step"><option>0.1</option><option>0.5</option><option>1</option><option selected>10</option><option>50</option></select>
+      </label>
+      <button id="btn-head-to-design" data-needs="idle" title="Move the head to the design's top-left corner">Head to design</button>
+    </div>
+    <div class="jog" role="group" aria-label="Jog head">
+      <span></span><button data-jog="0,-1" data-needs="idle" aria-label="Jog up">▲</button><span></span>
+      <button data-jog="-1,0" data-needs="idle" aria-label="Jog left">◀</button>
+      <span class="muted" id="pos" style="text-align:center;align-self:center">—</span>
+      <button data-jog="1,0" data-needs="idle" aria-label="Jog right">▶</button>
+      <span></span><button data-jog="0,1" data-needs="idle" aria-label="Jog down">▼</button><span></span>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-design">
+    <h2 id="h-design">Design</h2>
+    <div class="row">
+      <button id="btn-open">Open SVG…</button>
+      <input type="file" id="file" accept=".svg,image/svg+xml" hidden>
+    </div>
+    <div id="file-name" class="muted">Drop an SVG on the bed, or open one.</div>
+    <div class="row">
+      <label class="f">X (mm)<input type="number" id="in-x" step="0.1" disabled></label>
+      <label class="f">Y (mm)<input type="number" id="in-y" step="0.1" disabled></label>
+    </div>
+    <div class="row">
+      <label class="f">Width (mm)<input type="number" id="in-w" step="0.1" min="0.1" disabled></label>
+      <label class="f">Height (mm)<input type="number" id="in-h" step="0.1" min="0.1" disabled></label>
+    </div>
+    <div class="row">
+      <button id="btn-center" disabled>Center on bed</button>
+      <button id="btn-actual" disabled title="Reset to the size in the file">Actual size</button>
+    </div>
+    <label class="check" title="Jog the head over the middle of your part, then tick: the design's center follows the head">
+      <input type="checkbox" id="follow-head" disabled> Center on laser head
+    </label>
+  </section>
+
+  <section aria-labelledby="h-ops">
+    <h2 id="h-ops">Operations</h2>
+    <div class="op head"><span></span><span>Run in this order</span><span>Speed mm/s</span><span>Passes</span></div>
+    <div class="op" id="op-raster"><input type="checkbox" aria-label="Raster engrave"><span><span class="sw" style="background:#1d1d1f"></span>Raster engrave</span><input type="number" min="1" max="400" step="1" aria-label="Raster speed"><input type="number" min="1" max="10" step="1" aria-label="Raster passes"></div>
+    <div class="op" id="op-engrave"><input type="checkbox" aria-label="Vector engrave"><span><span class="sw" style="background:var(--eng)"></span>Engrave (blue lines)</span><input type="number" min="1" max="100" step="1" aria-label="Engrave speed"><input type="number" min="1" max="10" step="1" aria-label="Engrave passes"></div>
+    <div class="op" id="op-cut"><input type="checkbox" aria-label="Vector cut"><span><span class="sw" style="background:var(--cut)"></span>Cut (red lines)</span><input type="number" min="1" max="50" step="1" aria-label="Cut speed"><input type="number" min="1" max="10" step="1" aria-label="Cut passes"></div>
+    <div class="muted">Power is set with the knob on the laser.</div>
+  </section>
+
+
+  <section aria-labelledby="h-bed">
+    <h2 id="h-bed">Bed size</h2>
+    <div class="row">
+      <label class="f">Width (mm)<input type="number" id="bed-w" min="50" max="1000" step="1"></label>
+      <label class="f">Height (mm)<input type="number" id="bed-h" min="50" max="1000" step="1"></label>
+    </div>
+  </section>
+  <section aria-labelledby="h-run" class="runbar">
+    <h2 id="h-run">Run</h2>
+    <button id="btn-trace" data-needs="design" title="Run the head around the design box, laser off">Trace outline (laser off)</button>
+    <button id="btn-start" class="primary big" data-needs="design">Start job</button>
+    <button id="btn-stop" class="stop big">STOP</button>
+  </section>
+</aside>
+
+<main id="main">
+  <svg id="bed" aria-label="Laser bed"></svg>
+  <div id="drop">Drop SVG to load</div>
+  <div id="host" aria-hidden="true"></div>
+</main>
+
+<footer role="status" aria-live="polite">
+  <span id="msg">Starting…</span><span id="err"></span>
+</footer>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const MM_IN = 25.4, RASTER_DPI = 1000, MAX_RASTER_PX = 40e6, SAMPLE_MM = 0.05, SIMPLIFY_MM = 0.01;
+
+// ---------- persisted settings ----------
+const saved = JSON.parse(localStorage.getItem("k40web") || "{}");
+if (saved.bed && saved.bed[0] === 325 && saved.bed[1] === 220) delete saved.bed; // old default, not a user choice
+const cfg = Object.assign({
+  bed: [300, 200],
+  ops: { raster: { speed: 100, passes: 1 }, engrave: { speed: 20, passes: 1 }, cut: { speed: 10, passes: 1 } },
+}, saved);
+const persist = () => localStorage.setItem("k40web", JSON.stringify(cfg));
+
+let status = { connected: false, busy: false, pos: null };
+let design = null; // {name, svg(root el in host), page:{w,h}, vb, bbox:{x,y,w,h} page-mm, vectors:{cut,engrave} page-mm, hasRaster, preview, scale, x, y}
+
+// ---------- API ----------
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (data.connected !== undefined) applyStatus(data);
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+async function act(path, body) {
+  $("#err").textContent = "";
+  try { return await api(path, body); }
+  catch (e) { $("#err").textContent = e.message; }
+}
+
+function applyStatus(s) {
+  status = s;
+  if (s.bed && (s.bed[0] !== cfg.bed[0] || s.bed[1] !== cfg.bed[1])) api("/api/bed", { width: cfg.bed[0], height: cfg.bed[1] }).catch(() => {});
+  $("#conn-dot").className = "dot" + (s.busy ? " busy" : s.connected ? " on" : "");
+  $("#btn-connect").textContent = s.connected ? "Reconnect" : "Connect & home";
+  $("#msg").textContent = s.message || "";
+  if (s.error && !$("#err").textContent) $("#err").textContent = s.error;
+  $("#pos").textContent = s.pos ? `${s.pos[0].toFixed(1)}, ${s.pos[1].toFixed(1)}` : "unknown";
+  refreshEnabled();
+  drawHead();
+  if (following()) { centerOnHead(); drawDesign(); }
+}
+const following = () => $("#follow-head").checked && design && status.pos;
+function centerOnHead() {
+  const { w, h } = designSize();
+  design.x = status.pos[0] - w / 2; design.y = status.pos[1] - h / 2; // no clamping: that would move it off-center
+}
+const inBed = () => { const { w, h } = designSize(); return design.x >= -1e-6 && design.y >= -1e-6 && design.x + w <= cfg.bed[0] + 1e-6 && design.y + h <= cfg.bed[1] + 1e-6; };
+async function poll() {
+  try { await api("/api/status"); } catch { $("#msg").textContent = "Server not reachable"; }
+  setTimeout(poll, status.busy ? 400 : 1000);
+}
+
+function refreshEnabled() {
+  const idle = status.connected && !status.busy;
+  document.querySelectorAll("[data-needs]").forEach((b) => {
+    const n = b.dataset.needs;
+    b.disabled = !idle || (n === "design" && !design) || (b.dataset.jog !== undefined && !status.pos);
+  });
+  $("#btn-head-to-design").disabled = !idle || !design || !status.pos;
+  $("#btn-stop").disabled = !status.connected;
+  $("#btn-connect").disabled = status.busy;
+  ["#in-x", "#in-y", "#in-w", "#in-h", "#btn-center", "#btn-actual"].forEach((s) => ($(s).disabled = !design || status.busy));
+  if (!status.pos) $("#follow-head").checked = false;
+  $("#follow-head").disabled = !design || !status.pos || status.busy;
+}
+
+// ---------- bed drawing ----------
+const bed = $("#bed");
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function drawBed() {
+  const [W, H] = cfg.bed, m = 8;
+  bed.setAttribute("viewBox", `${-m} ${-m} ${W + 2 * m} ${H + 2 * m}`);
+  bed.innerHTML = "";
+  el("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff", stroke: "#b9b9b4", "stroke-width": 0.4 }, bed);
+  const grid = el("g", { stroke: "#ececea", "stroke-width": 0.25 }, bed);
+  for (let x = 10; x < W; x += 10) el("line", { x1: x, y1: 0, x2: x, y2: H, stroke: x % 50 ? "#f0f0ee" : "#e2e2df" }, grid);
+  for (let y = 10; y < H; y += 10) el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: y % 50 ? "#f0f0ee" : "#e2e2df" }, grid);
+  const t = el("text", { x: 1.5, y: -2, "font-size": 4, fill: "#6b6b70" }, bed); t.textContent = "Home";
+  el("g", { id: "design" }, bed);
+  el("g", { id: "head" }, bed);
+  drawDesign(); drawHead();
+}
+function drawHead() {
+  const g = $("#head"); if (!g) return;
+  g.innerHTML = "";
+  if (!status.pos) return;
+  const [x, y] = status.pos;
+  el("circle", { cx: x, cy: y, r: 2.2, fill: "none", stroke: "#e0352b", "stroke-width": 0.5 }, g);
+  el("path", { d: `M${x - 4},${y}H${x + 4}M${x},${y - 4}V${y + 4}`, stroke: "#e0352b", "stroke-width": 0.35 }, g);
+}
+function designSize() { return { w: design.bbox.w * design.scale, h: design.bbox.h * design.scale }; }
+function drawDesign() {
+  const g = $("#design"); if (!g) return;
+  g.innerHTML = "";
+  if (!design) return;
+  const { w, h } = designSize(), s = design.scale, b = design.bbox;
+  g.setAttribute("transform", `translate(${design.x},${design.y})`);
+  const ok = inBed();
+  el("rect", { x: 0, y: 0, width: w, height: h, fill: ok ? "rgba(36,87,214,.04)" : "rgba(224,53,43,.08)", stroke: ok ? "#2457d6" : "#e0352b", "stroke-width": 0.3, "stroke-dasharray": "1.5 1" }, g);
+  if (!ok) { const t = el("text", { x: 0, y: -1.5, "font-size": 3.5, fill: "#e0352b" }, g); t.textContent = "Outside the bed"; }
+  if (design.preview) el("image", { href: design.preview, x: 0, y: 0, width: w, height: h, preserveAspectRatio: "none" }, g);
+  for (const [kind, color] of [["engrave", "#2457d6"], ["cut", "#e0352b"]]) {
+    const d = design.vectors[kind].map((pl) => "M" + pl.map(([x, y]) => `${((x - b.x) * s).toFixed(3)},${((y - b.y) * s).toFixed(3)}`).join("L")).join("");
+    if (d) el("path", { d, fill: "none", stroke: color, "stroke-width": 1.2, "vector-effect": "non-scaling-stroke" }, g);
+  }
+  $("#in-x").value = design.x.toFixed(1); $("#in-y").value = design.y.toFixed(1);
+  $("#in-w").value = w.toFixed(2); $("#in-h").value = h.toFixed(2);
+}
+
+// ---------- SVG loading ----------
+function lenToMm(v) {
+  const m = /^\s*([\d.eE+-]+)\s*(mm|cm|in|pt|pc|px)?\s*$/.exec(v || "");
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  return n * { mm: 1, cm: 10, in: MM_IN, pt: MM_IN / 72, pc: MM_IN / 6, px: MM_IN / 96 }[m[2] || "px"];
+}
+function sanitize(root) {
+  root.querySelectorAll("script, foreignObject").forEach((n) => n.remove());
+  for (const n of [root, ...root.querySelectorAll("*")]) {
+    for (const a of [...n.attributes]) {
+      if (/^on/i.test(a.name) || (/href$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name);
+    }
+  }
+}
+// K40 Whisperer's colour rule: pure red stroke = cut, pure blue stroke = engrave (±10), else raster.
+function strokeKind(css) {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(css || "");
+  if (!m || m[4] === "0") return null;
+  const [r, g, b] = [+m[1], +m[2], +m[3]], d = 10;
+  if (r >= 255 - d && g <= d && b <= d) return "cut";
+  if (r <= d && g <= d && b >= 255 - d) return "engrave";
+  return null;
+}
+// Ramer–Douglas–Peucker, iterative.
+function simplify(pts, tol) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = pts[a], [bx, by] = pts[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    let best = -1, bi = -1;
+    for (let i = a + 1; i < b; i++) {
+      // closed loop (a == b): measure from the point, not from a zero-length line
+      const dist = L < 1e-9 ? Math.hypot(pts[i][0] - ax, pts[i][1] - ay) : Math.abs(dy * (pts[i][0] - ax) - dx * (pts[i][1] - ay)) / L;
+      if (dist > best) { best = dist; bi = i; }
+    }
+    if (best > tol) { keep[bi] = 1; stack.push([a, bi], [bi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+async function loadSvgText(text, name) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const src = doc.documentElement;
+  if (src.nodeName !== "svg" || doc.querySelector("parsererror")) throw new Error("Not a valid SVG file");
+  sanitize(src);
+  const vbA = (src.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+  let wmm = lenToMm(src.getAttribute("width")), hmm = lenToMm(src.getAttribute("height"));
+  let vb = vbA.length === 4 && vbA.every(isFinite) ? { x: vbA[0], y: vbA[1], w: vbA[2], h: vbA[3] } : null;
+  if (!vb) { if (!wmm || !hmm) throw new Error("SVG has no size or viewBox"); vb = { x: 0, y: 0, w: wmm / (MM_IN / 96), h: hmm / (MM_IN / 96) }; }
+  if (!wmm && !hmm) { wmm = vb.w * MM_IN / 96; hmm = vb.h * MM_IN / 96; }
+  else if (!wmm) wmm = hmm * vb.w / vb.h;
+  else if (!hmm) hmm = wmm * vb.h / vb.w;
+  const host = $("#host"); host.innerHTML = "";
+  const svg = document.importNode(src, true);
+  svg.setAttribute("width", wmm / MM_IN * 96); svg.setAttribute("height", hmm / MM_IN * 96);
+  svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  host.appendChild(svg);
+  const kx = wmm / vb.w, ky = hmm / vb.h; // mm per user unit
+
+  // Vectors
+  const vectors = { cut: [], engrave: [] };
+  const rootInv = svg.getScreenCTM().inverse();
+  for (const g of svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon")) {
+    const cs = getComputedStyle(g);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    const kind = strokeKind(cs.stroke);
+    if (!kind) continue;
+    g.setAttribute("data-k40v", "1");
+    const M = rootInv.multiply(g.getScreenCTM());
+    const unitMm = Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) * Math.sqrt(kx * ky);
+    const L = g.getTotalLength();
+    if (!(L > 0)) continue;
+    const step = SAMPLE_MM / unitMm, n = Math.min(200000, Math.max(2, Math.ceil(L / step)));
+    const realStep = L / n;
+    const at = (l) => g.getPointAtLength(l);
+    const toMm = (p) => { const q = new DOMPoint(p.x, p.y).matrixTransform(M); return [(q.x - vb.x) * kx, (q.y - vb.y) * ky]; };
+    // getPointAtLength is float32: ignore gaps under 2% of a step (~0.001 mm) or rounding noise looks like a jump
+    const jumps = (l0, p0, l1, p1) => Math.hypot(p1.x - p0.x, p1.y - p0.y) > (l1 - l0) * 1.5 + realStep * 0.02;
+    let cur = [], prev = null, prevL = 0;
+    for (let i = 0; i <= n; i++) {
+      const l = i * realStep, p = at(l);
+      if (prev && jumps(prevL, prev, l, p)) { // move-to between subpaths: find exactly where it happens
+        let lo = prevL, hi = l, plo = prev, phi = p; // phi: a point known to be past the jump
+        for (let k = 0; k < 30; k++) {
+          const mid = (lo + hi) / 2, pm = at(mid);
+          if (jumps(lo, plo, mid, pm)) { hi = mid; phi = pm; } else { lo = mid; plo = pm; }
+        }
+        cur.push(toMm(plo));
+        if (cur.length > 1) vectors[kind].push(cur);
+        cur = [toMm(phi)];
+      }
+      cur.push(toMm(p));
+      prev = p; prevL = l;
+    }
+    if (cur.length > 1) vectors[kind].push(cur);
+  }
+  for (const k in vectors) vectors[k] = vectors[k].map((pl) => simplify(pl, SIMPLIFY_MM));
+
+  const d = { name, svg, page: { w: wmm, h: hmm }, vb, kx, ky, vectors, scale: 1, x: 0, y: 0 };
+
+  // Raster ink bounds from a preview render of the whole page
+  const pdpi = Math.min(300, 3000 / (Math.max(wmm, hmm) / MM_IN));
+  const { canvas, ink } = await renderRaster(d, { x: 0, y: 0, w: wmm, h: hmm }, pdpi);
+  let bbox = null;
+  const add = (x0, y0, x1, y1) => {
+    bbox = bbox ? { x0: Math.min(bbox.x0, x0), y0: Math.min(bbox.y0, y0), x1: Math.max(bbox.x1, x1), y1: Math.max(bbox.y1, y1) } : { x0, y0, x1, y1 };
+  };
+  if (ink) { const px = MM_IN / pdpi; add(ink.x0 * px, ink.y0 * px, (ink.x1 + 1) * px, (ink.y1 + 1) * px); }
+  for (const k in vectors) for (const pl of vectors[k]) for (const [x, y] of pl) add(x, y, x, y);
+  if (!bbox) throw new Error("Nothing to burn: the design is empty");
+  d.bbox = { x: bbox.x0, y: bbox.y0, w: Math.max(bbox.x1 - bbox.x0, 0.1), h: Math.max(bbox.y1 - bbox.y0, 0.1) };
+  d.hasRaster = !!ink;
+  if (ink) { // crop preview to bbox
+    const c = document.createElement("canvas"), r = pdpi / MM_IN;
+    c.width = Math.max(1, Math.round(d.bbox.w * r)); c.height = Math.max(1, Math.round(d.bbox.h * r));
+    c.getContext("2d").drawImage(canvas, d.bbox.x * r, d.bbox.y * r, c.width, c.height, 0, 0, c.width, c.height);
+    d.preview = c.toDataURL();
+  }
+  design = d;
+  // Start centered on the bed.
+  const { w, h } = designSize();
+  design.x = Math.max(0, (cfg.bed[0] - w) / 2); design.y = Math.max(0, (cfg.bed[1] - h) / 2);
+  if (following()) centerOnHead();
+  $("#file-name").textContent = name;
+  setupOps();
+  drawDesign(); refreshEnabled();
+}
+
+// Render the non-vector part of the design (region in page-mm) to a white-backed canvas at dpi.
+async function renderRaster(d, region, dpi) {
+  const clone = d.svg.cloneNode(true);
+  clone.querySelectorAll("[data-k40v]").forEach((n) => n.style.setProperty("stroke", "none", "important"));
+  const W = Math.max(1, Math.round(region.w / MM_IN * dpi)), H = Math.max(1, Math.round(region.h / MM_IN * dpi));
+  clone.setAttribute("viewBox", `${d.vb.x + region.x / d.kx} ${d.vb.y + region.y / d.ky} ${region.w / d.kx} ${region.h / d.ky}`);
+  clone.setAttribute("width", W); clone.setAttribute("height", H);
+  clone.setAttribute("preserveAspectRatio", "none");
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" }));
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.drawImage(img, 0, 0, W, H);
+    const px = ctx.getImageData(0, 0, W, H).data;
+    let ink = null;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2] < 128) { // K40 Whisperer's threshold
+        if (!ink) ink = { x0: x, y0: y, x1: x, y1: y };
+        else { if (x < ink.x0) ink.x0 = x; if (x > ink.x1) ink.x1 = x; if (y < ink.y0) ink.y0 = y; if (y > ink.y1) ink.y1 = y; }
+      }
+    }
+    return { canvas, ink };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// ---------- operations ----------
+const OPS = ["raster", "engrave", "cut"];
+function setupOps() {
+  for (const op of OPS) {
+    const row = $("#op-" + op), [chk, speed, passes] = row.querySelectorAll("input");
+    const has = design && (op === "raster" ? design.hasRaster : design.vectors[op].length > 0);
+    row.classList.toggle("none", !has);
+    chk.disabled = !has; chk.checked = has;
+    speed.value = cfg.ops[op].speed; passes.value = cfg.ops[op].passes;
+    speed.onchange = () => { cfg.ops[op].speed = +speed.value; persist(); };
+    passes.onchange = () => { cfg.ops[op].passes = +passes.value; persist(); };
+  }
+}
+function opSettings(op) {
+  const [chk, speed, passes] = $("#op-" + op).querySelectorAll("input");
+  return chk.checked && !chk.disabled ? { speed: +speed.value, passes: +passes.value } : null;
+}
+
+async function buildJob() {
+  const s = design.scale, b = design.bbox, { w, h } = designSize();
+  const job = { x: design.x, y: design.y, width: w, height: h };
+  const raster = opSettings("raster");
+  if (raster) {
+    let dpi = RASTER_DPI;
+    const area = (w / MM_IN) * (h / MM_IN);
+    if (area * dpi * dpi > MAX_RASTER_PX) dpi = Math.floor(Math.sqrt(MAX_RASTER_PX / area));
+    $("#msg").textContent = `Rendering raster at ${dpi} dpi…`;
+    const { canvas, ink } = await renderRaster(design, b, dpi / s); // page-mm region rendered so output is dpi at final size
+    if (ink) job.raster = { ...raster, dpi: canvas.width / (w / MM_IN), png: canvas.toDataURL("image/png") };
+  }
+  for (const op of ["engrave", "cut"]) {
+    const o = opSettings(op);
+    if (o) job[op] = { ...o, polylines: design.vectors[op].map((pl) => pl.map(([x, y]) => [(x - b.x) * s, (y - b.y) * s])) };
+  }
+  return job;
+}
+
+// ---------- placement ----------
+function clampDesign() {
+  const { w, h } = designSize();
+  design.x = Math.min(Math.max(0, design.x), Math.max(0, cfg.bed[0] - w));
+  design.y = Math.min(Math.max(0, design.y), Math.max(0, cfg.bed[1] - h));
+}
+function bindPlacement() {
+  const unfollow = () => ($("#follow-head").checked = false);
+  // Resizing keeps the design centered on the head when following; moving it by hand stops following.
+  const place = () => { if (following()) centerOnHead(); else clampDesign(); drawDesign(); };
+  const num = (id, fn) => $(id).addEventListener("change", (e) => {
+    const v = parseFloat(e.target.value);
+    if (design && isFinite(v) && v > -1e6) { fn(v); place(); }
+  });
+  num("#in-x", (v) => { unfollow(); design.x = v; });
+  num("#in-y", (v) => { unfollow(); design.y = v; });
+  num("#in-w", (v) => { if (v > 0) design.scale = v / design.bbox.w; });
+  num("#in-h", (v) => { if (v > 0) design.scale = v / design.bbox.h; });
+  $("#btn-center").onclick = () => {
+    unfollow();
+    const { w, h } = designSize();
+    design.x = (cfg.bed[0] - w) / 2; design.y = (cfg.bed[1] - h) / 2; place();
+  };
+  $("#btn-actual").onclick = () => { design.scale = 1; place(); };
+  $("#follow-head").onchange = () => place();
+
+  let drag = null;
+  const toBed = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(bed.getScreenCTM().inverse());
+  bed.addEventListener("pointerdown", (e) => {
+    if (!design || status.busy || !e.target.closest("#design")) return;
+    unfollow();
+    const p = toBed(e); drag = { dx: p.x - design.x, dy: p.y - design.y };
+    bed.setPointerCapture(e.pointerId); $("#design").classList.add("dragging");
+  });
+  bed.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const p = toBed(e);
+    design.x = Math.round((p.x - drag.dx) * 10) / 10; design.y = Math.round((p.y - drag.dy) * 10) / 10;
+    clampDesign(); drawDesign();
+  });
+  const end = () => { drag = null; $("#design")?.classList.remove("dragging"); };
+  bed.addEventListener("pointerup", end); bed.addEventListener("pointercancel", end);
+}
+
+// ---------- files ----------
+async function openFile(f) {
+  $("#err").textContent = "";
+  try { await loadSvgText(await f.text(), f.name); $("#msg").textContent = `Loaded ${f.name}`; }
+  catch (e) { $("#err").textContent = e.message; }
+}
+$("#btn-open").onclick = () => $("#file").click();
+$("#file").onchange = (e) => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
+const main = $("#main");
+main.addEventListener("dragover", (e) => { e.preventDefault(); $("#drop").style.display = "flex"; });
+main.addEventListener("dragleave", () => ($("#drop").style.display = "none"));
+main.addEventListener("drop", (e) => {
+  e.preventDefault(); $("#drop").style.display = "none";
+  if (e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]);
+});
+
+// ---------- machine buttons ----------
+$("#btn-connect").onclick = () => act("/api/connect", {});
+$("#btn-home").onclick = () => act("/api/home", {});
+$("#btn-unlock").onclick = () => act("/api/unlock", {});
+$("#btn-stop").onclick = () => act("/api/stop", {});
+$("#btn-head-to-design").onclick = () => act("/api/move", { x: design.x, y: design.y });
+document.querySelectorAll("[data-jog]").forEach((b) => (b.onclick = () => {
+  if (!status.pos) return;
+  const [jx, jy] = b.dataset.jog.split(",").map(Number), st = +$("#jog-step").value;
+  const x = Math.min(Math.max(0, status.pos[0] + jx * st), cfg.bed[0]);
+  const y = Math.min(Math.max(0, status.pos[1] + jy * st), cfg.bed[1]);
+  act("/api/move", { x, y });
+}));
+$("#btn-trace").onclick = () => { const { w, h } = designSize(); act("/api/trace", { x: design.x, y: design.y, width: w, height: h }); };
+$("#btn-start").onclick = async () => {
+  const ops = OPS.map((op) => [op, opSettings(op)]).filter(([, o]) => o);
+  if (!ops.length) { $("#err").textContent = "No operations selected"; return; }
+  if (!inBed()) { $("#err").textContent = "The design extends outside the bed: move it or the head"; return; }
+  const { w, h } = designSize();
+  const summary = ops.map(([op, o]) => `• ${op}: ${o.speed} mm/s × ${o.passes}`).join("\n");
+  if (!confirm(`Start laser job?\n\n${design.name}\n${w.toFixed(1)} × ${h.toFixed(1)} mm at X ${design.x.toFixed(1)}, Y ${design.y.toFixed(1)}\n\n${summary}\n\nLid closed, air assist and extraction on?`)) return;
+  $("#btn-start").disabled = true;
+  try { const job = await buildJob(); await act("/api/job", job); }
+  catch (e) { $("#err").textContent = e.message; }
+  refreshEnabled();
+};
+
+// ---------- bed size ----------
+$("#bed-w").value = cfg.bed[0]; $("#bed-h").value = cfg.bed[1];
+for (const id of ["#bed-w", "#bed-h"]) $(id).addEventListener("change", async () => {
+  const w = +$("#bed-w").value, h = +$("#bed-h").value;
+  if (!(w >= 50 && h >= 50)) return;
+  cfg.bed = [w, h]; persist();
+  await act("/api/bed", { width: w, height: h });
+  if (design) clampDesign();
+  drawBed();
+});
+
+bindPlacement(); drawBed(); setupOps(); refreshEnabled(); poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded K40 Whisperer source (fetched by laser_web/fetch_k40whisperer.py)
+vendor/
+
+# Laser job exports and logs
+*.egv
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
