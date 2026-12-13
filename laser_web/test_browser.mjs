@@ -84,6 +84,7 @@ try {
   near(job.w, 48 * px, "job width"); near(job.dpi, 1000, "raster dpi");
   assert.ok(job.png, "raster png sent"); assert.equal(job.cut, 1);
   near(job.first[0], 0, "cut starts at design left edge"); near(job.first[1], 0, "cut starts at design top edge");
+  near(await ev(`(design.scale = 0.5, buildJob().then(j => j.raster.dpi))`), 1000, "raster dpi at half scale");
 
   // 3. Center on laser head: design center follows the head, survives resize, unticks on manual move.
   await load(TEST_DISC);
