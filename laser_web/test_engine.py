@@ -91,10 +91,44 @@ class DryRun(unittest.TestCase):
         self.laser.job.join(5)
         self.assertIsNone(self.laser.error)
         self.assertEqual(fake.sent, 1)
-        mils = round(10 / 25.4 * 1000)
-        self.assertEqual(fake.moves, [(-mils, mils), (mils, -mils)])  # to top-left (K40 y up), then back
+        self.assertEqual(fake.moves, [])  # no separate rapid moves: the board cuts them short
         self.assertAlmostEqual(self.laser.pos[0], 100.0, places=1)
         self.assertAlmostEqual(self.laser.pos[1], 80.0, places=1)
+
+    def burned_extent(self, spec, head):
+        """Head positions (mils from start, K40 y up) where the EGV fires the laser; also the end point."""
+        from egv import egv
+        pos, burned, orig = [0, 0], [], egv.move
+        def move(e, d, dist, laser_on=False, angle_dirs=None):
+            for dd in ([*(angle_dirs or (e.Modal_AX, e.Modal_AY))] if d == e.ANGLE else [d]):
+                pos[0] += {e.RIGHT: dist, e.LEFT: -dist}.get(dd, 0)
+                pos[1] += {e.UP: dist, e.DOWN: -dist}.get(dd, 0)
+            if laser_on:
+                burned.append(tuple(pos))
+            return orig(e, d, dist, laser_on, angle_dirs)
+        egv.move = move
+        try:
+            eng, ops = k40engine.build_job((None, [False], lambda m: None), spec, head)
+            eng.send_data(ops, output_filename=self.out)
+        finally:
+            egv.move = orig
+        xs, ys = [p[0] for p in burned], [p[1] for p in burned]
+        return (min(xs), max(xs), min(ys), max(ys)), tuple(pos)
+
+    def test_burn_is_centered_on_head(self):
+        img = Image.new("L", (200, 200), 0)  # 20 mm solid square at 254 dpi
+        for op in ({"cut": {"speed": 10, "passes": 1, "polylines": [square(0, 0, 20)]}},
+                   {"raster": {"speed": 100, "passes": 1, "dpi": 254, "png": png_data_url(img)}}):
+            spec = {"x": 0, "y": 0, "width": 20, "height": 20, **op}
+            (x0, x1, y0, y1), end = self.burned_extent(spec, head=(10, 10))
+            m = 10 / 25.4 * 1000
+            checks = [(x0, -m), (x1, m), (y1, m)]
+            if "cut" in op:  # in raster mode the board steps y itself, so only the top edge shows here
+                checks.append((y0, -m))
+            for got, want in checks:
+                self.assertAlmostEqual(got, want, delta=10, msg=f"{list(op)}: {(x0, x1, y0, y1)}")
+            if "cut" in op:
+                self.assertEqual(end, (0, 0))  # back at the head
 
     def test_move_needs_home(self):
         self.laser.k40 = object()  # pretend connected; pos unknown

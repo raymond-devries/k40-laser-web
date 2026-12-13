@@ -124,8 +124,22 @@ def _num(spec, key, lo, hi):
     return v
 
 
-def build_job(engine_args, spec):
-    """Validate a job spec and load it into an Engine. Returns (engine, op_string)."""
+def _start_at_head(coord_lists, head):
+    """Re-origin job coords on the parked head, (dx, dy) mm from the design's top-left, y down.
+
+    The EGV then starts by moving from the head to the design and ends by returning to it,
+    in one data stream. A separate rapid move just before the job gets cut short: the board
+    reports no move-complete status to wait for (it answers OK throughout)."""
+    dx, dy = -head[0] / MM_PER_IN, head[1] / MM_PER_IN  # K40 y is up-positive
+    for coords in coord_lists:
+        for e in coords:
+            e[0] += dx
+            e[1] += dy
+
+
+def build_job(engine_args, spec, head=(0.0, 0.0)):
+    """Validate a job spec and load it into an Engine. Returns (engine, op_string).
+    head: where the job starts, in mm from the design's top-left (y down)."""
     w, h = float(spec["width"]), float(spec["height"])
     settings, ops = {}, []
     from PIL import Image
@@ -161,6 +175,7 @@ def build_job(engine_args, spec):
         ops.append("Vector_Cut")
     if not ops:
         raise ValueError("Nothing to do: the design has no raster, engrave or cut content")
+    _start_at_head([eng.RengData.ecoords, eng.VengData.ecoords, eng.VcutData.ecoords], head)
     return eng, "-".join(ops)
 
 
@@ -302,8 +317,14 @@ class Laser:
         x, y = float(spec["x"]), float(spec["y"])
         w, h = float(spec["width"]), float(spec["height"])
         self._check_in_bed(x, y, w, h)
+        if dry_run_file:
+            head = (0.0, 0.0)
+        elif self.pos is None:
+            raise RuntimeError("Head position unknown: Home first")
+        else:
+            head = (self.pos[0] - x, self.pos[1] - y)
         errors = _capture_errors()
-        eng, ops = build_job((self.k40, self.stop, self._set_status), spec)
+        eng, ops = build_job((self.k40, self.stop, self._set_status), spec, head)
         if errors:
             raise RuntimeError(errors[0])
         if dry_run_file:
@@ -315,15 +336,10 @@ class Laser:
         def work():
             try:
                 with self.lock:
-                    park = self.pos
-                    self.message = "Moving to start"
-                    self._rapid_to(x, y)
                     self.message = "Sending job: " + ops.replace("_", " ")
-                    eng.send_data(ops)
+                    eng.send_data(ops)  # starts and ends at the parked head
                     if errors:
                         raise RuntimeError(errors[0])
-                    # EGV leaves the head at the job's top-left; go back to where the user parked it
-                    self._rapid_to(*park)
                 self.message = "Job complete"
             except Exception as e:
                 self.error = str(e)
@@ -341,16 +357,16 @@ class Laser:
                      {"trace_speed": str(min(float(speed), 100.0)), "trace_w_laser": 0})
         hi, wi = h / MM_PER_IN, w / MM_PER_IN
         eng.trace_coords = [[0, hi, 1], [wi, hi, 1], [wi, 0, 1], [0, 0, 1], [0, hi, 1]]
+        if self.pos is None:
+            raise RuntimeError("Head position unknown: Home first")
+        _start_at_head([eng.trace_coords], (self.pos[0] - x, self.pos[1] - y))
 
         def work():
             try:
                 with self.lock:
-                    park = self.pos
-                    self._rapid_to(x, y)
-                    eng.send_data("Trace_Eng")
+                    eng.send_data("Trace_Eng")  # starts and ends at the parked head
                     if errors:
                         raise RuntimeError(errors[0])
-                    self._rapid_to(*park)
                 self.message = "Trace complete"
             except Exception as e:
                 self.error = str(e)
