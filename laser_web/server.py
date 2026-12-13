@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import traceback
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -116,6 +117,7 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, RuntimeError) as e:
             return self._json(400, dict(laser.status(), error=str(e)))
         except Exception as e:  # USB errors etc.
+            traceback.print_exc()
             return self._json(500, dict(laser.status(), error=f"{type(e).__name__}: {e}"))
 
 
