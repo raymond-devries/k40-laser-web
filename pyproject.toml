@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Browser UI for K40 lasers (M2 Nano board), built on K40 Whisperer's laser code"
 readme = "README.md"
 license = "GPL-3.0-or-later"
-requires-python = ">=3.10"  # needs tkinter: included in uv-managed Pythons; on Linux system Python install python3-tk
+requires-python = ">=3.10"
 dependencies = [
     "pyusb>=1.2",
     "pillow>=10",
@@ -15,3 +15,4 @@ dependencies = [
 
 [tool.uv]
 package = false  # an app run with `uv run laser_web/server.py`, not an installable library
+python-preference = "only-managed"  # uv's Pythons include tkinter (K40 Whisperer imports it); distro Pythons often lack it

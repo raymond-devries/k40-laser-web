@@ -2,7 +2,7 @@
 # Runs on the Pi, from a git clone of this repo in ~/k40: libusb, uv, USB permissions, and a systemd service.
 set -e
 cd "$HOME/k40"
-sudo apt-get update -q && sudo apt-get install -y -q libusb-1.0-0 git python3-tk  # K40 Whisperer imports tkinter
+sudo apt-get update -q && sudo apt-get install -y -q libusb-1.0-0 git
 [ -x "$HOME/.local/bin/uv" ] || curl -LsSf https://astral.sh/uv/install.sh | sh
 "$HOME/.local/bin/uv" sync --frozen
 
