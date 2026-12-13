@@ -217,7 +217,7 @@ class Laser:
                 k.release_usb()
                 raise RuntimeError("Laser found but not responding")
             self.k40 = k
-            k.parkition()
+            k.home_position()
             self.pos = (0.0, 0.0)
         self.error = None
         self.message = "Connected and homed"
@@ -238,7 +238,7 @@ class Laser:
     def home(self):
         self._need_idle()
         with self.lock:
-            self.k40.parkition()
+            self.k40.home_position()
             self.pos = (0.0, 0.0)
         self.message = "Homed"
 

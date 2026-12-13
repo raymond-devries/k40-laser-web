@@ -102,6 +102,16 @@ class DryRun(unittest.TestCase):
             self.laser.move_to(10, 10)
 
 
+class K40Api(unittest.TestCase):
+    def test_engine_calls_only_real_k40_methods(self):
+        import re
+        src = open(k40engine.__file__).read()
+        called = set(re.findall(r"\b(?:k40|k)\.(\w+)\(", src))
+        self.assertIn("home_position", called)
+        missing = sorted(m for m in called if not hasattr(k40engine.K40["K40_CLASS"], m))
+        self.assertEqual(missing, [])
+
+
 class OriginCheck(unittest.TestCase):
     def test_same_origin(self):
         from server import same_origin
