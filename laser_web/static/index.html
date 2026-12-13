@@ -454,8 +454,13 @@ async function buildJob() {
     let dpi = RASTER_DPI;
     const area = (w / MM_IN) * (h / MM_IN);
     if (area * dpi * dpi > MAX_RASTER_PX) dpi = Math.floor(Math.sqrt(MAX_RASTER_PX / area));
-    $("#msg").textContent = `Rendering raster at ${dpi} dpi…`;
-    const { canvas, ink } = await renderRaster(design, b, dpi / s); // page-mm region rendered so output is dpi at final size
+    let canvas, ink;
+    for (;; dpi = Math.floor(dpi / 2)) {
+      $("#msg").textContent = `Rendering raster at ${dpi} dpi…`;
+      // page-mm region rendered so output is dpi at final size
+      try { ({ canvas, ink } = await renderRaster(design, b, dpi / s)); break; }
+      catch (e) { if (dpi < 200) throw e; } // browsers with smaller canvas limits (e.g. Firefox: "Canvas is already in error state") fail big canvases
+    }
     if (ink) job.raster = { ...raster, dpi: canvas.width / (w / MM_IN), png: canvas.toDataURL("image/png") };
   }
   for (const op of ["engrave", "cut"]) {
