@@ -95,12 +95,16 @@ try {
     const b = { x: design.x, y: design.y };
     const w = document.querySelector("#in-w"); w.value = "30"; w.dispatchEvent(new Event("change"));
     const c = { x: design.x, y: design.y, w: designSize().w };
+    const ax = document.querySelector("#in-aim-x"); ax.value = "10"; ax.dispatchEvent(new Event("change"));
+    const d = { x: design.x, y: design.y };
+    ax.value = "0"; ax.dispatchEvent(new Event("change"));
     document.querySelector("#btn-center").click();
-    return { a, b, c, after: cb.checked };
+    return { a, b, c, d, after: cb.checked };
   })()`);
   near(follow.a.x, 92.5, "centered x"); near(follow.a.y, 72.5, "centered y");
   near(follow.b.x, 113, "follows jog x"); near(follow.b.y, 52.5, "follows jog y");
   near(follow.c.w, 30, "resized"); near(follow.c.x, 105.5, "stays centered after resize");
+  near(follow.d.x, 115.5, "aim offset shifts the design right"); near(follow.d.y, 45, "aim offset leaves y alone");
   assert.equal(follow.after, false, "Center on bed stops following");
 
   if (process.argv[2]) {

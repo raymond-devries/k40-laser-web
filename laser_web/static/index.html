@@ -99,6 +99,10 @@
     <label class="check" title="Jog the head over the middle of your part, then tick: the design's center follows the head">
       <input type="checkbox" id="follow-head" disabled> Center on laser head
     </label>
+    <div class="row" title="Where you line up the head, relative to where the beam actually fires: burn a test centered on the head, then measure from the design's center to your mark (right and down are positive)">
+      <label class="f">Aim offset X (mm)<input type="number" id="in-aim-x" step="0.5"></label>
+      <label class="f">Aim offset Y (mm)<input type="number" id="in-aim-y" step="0.5"></label>
+    </div>
   </section>
 
   <section aria-labelledby="h-ops">
@@ -152,6 +156,7 @@ const saved = JSON.parse(localStorage.getItem("k40web") || "{}");
 if (saved.bed && saved.bed[0] === 325 && saved.bed[1] === 220) delete saved.bed; // old default, not a user choice
 const cfg = Object.assign({
   bed: [300, 200],
+  aim: [0, 0], // mm from the beam to where the user lines up the head
   ops: { raster: { speed: 100, passes: 1 }, engrave: { speed: 20, passes: 1 }, cut: { speed: 10, passes: 1 } },
 }, saved);
 const persist = () => localStorage.setItem("k40web", JSON.stringify(cfg));
@@ -191,7 +196,7 @@ function applyStatus(s) {
 const following = () => $("#follow-head").checked && design && status.pos;
 function centerOnHead() {
   const { w, h } = designSize();
-  design.x = status.pos[0] - w / 2; design.y = status.pos[1] - h / 2; // no clamping: that would move it off-center
+  design.x = status.pos[0] + cfg.aim[0] - w / 2; design.y = status.pos[1] + cfg.aim[1] - h / 2; // no clamping: that would move it off-center
 }
 const inBed = () => { const { w, h } = designSize(); return design.x >= -1e-6 && design.y >= -1e-6 && design.x + w <= cfg.bed[0] + 1e-6 && design.y + h <= cfg.bed[1] + 1e-6; };
 async function poll() {
@@ -485,6 +490,14 @@ function bindPlacement() {
   };
   $("#btn-actual").onclick = () => { design.scale = 1; place(); };
   $("#follow-head").onchange = () => place();
+  ["#in-aim-x", "#in-aim-y"].forEach((id, i) => {
+    $(id).value = cfg.aim[i];
+    $(id).addEventListener("change", (e) => {
+      const v = parseFloat(e.target.value);
+      if (isFinite(v) && Math.abs(v) <= 50) { cfg.aim[i] = v; persist(); if (design) place(); }
+      else e.target.value = cfg.aim[i];
+    });
+  });
 
   let drag = null;
   const toBed = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(bed.getScreenCTM().inverse());
