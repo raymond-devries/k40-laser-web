@@ -312,6 +312,39 @@ function simplify(pts, tol) {
   return pts.filter((_, i) => keep[i]);
 }
 
+// Path data -> runs (one per subpath) of standalone absolute one-segment paths "Mx y<seg>". Stops at the first error, as browsers do.
+function pathSegments(d) {
+  const NUM = /[\s,]*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)/y, FLAG = /[\s,]*([01])/y, CMD = /[\s,]*([A-Za-z])/y;
+  let i = 0, cmd = null, prev = "", x = 0, y = 0, sx = 0, sy = 0, cx = 0, cy = 0;
+  const read = (re) => { re.lastIndex = i; const m = re.exec(d); if (m) i = re.lastIndex; return m?.[1]; };
+  const runs = [];
+  for (;;) {
+    const c = read(CMD);
+    if (c) cmd = c;
+    else { NUM.lastIndex = i; if (!cmd || !NUM.test(d)) break; if (cmd === "M") cmd = "L"; if (cmd === "m") cmd = "l"; } // implicit repeat
+    const C = cmd.toUpperCase(), ox = cmd === C ? 0 : x, oy = cmd === C ? 0 : y, x0 = x, y0 = y;
+    const n = () => +read(NUM), P = () => [ox + n(), oy + n()];
+    let seg;
+    if (C === "M") { [x, y] = P(); [sx, sy] = [x, y]; runs.push([]); }
+    else if (C === "Z") { seg = `L${sx} ${sy}`; [x, y] = [sx, sy]; cmd = null; }
+    else if (C === "L") { [x, y] = P(); seg = `L${x} ${y}`; }
+    else if (C === "H") { x = ox + n(); seg = `L${x} ${y}`; }
+    else if (C === "V") { y = oy + n(); seg = `L${x} ${y}`; }
+    else if (C === "C" || C === "S") {
+      const a = C === "C" ? P() : "CS".includes(prev) ? [2 * x0 - cx, 2 * y0 - cy] : [x0, y0], b = P();
+      [x, y] = P(); [cx, cy] = b; seg = `C${a} ${b} ${x} ${y}`;
+    } else if (C === "Q" || C === "T") {
+      const a = C === "Q" ? P() : "QT".includes(prev) ? [2 * x0 - cx, 2 * y0 - cy] : [x0, y0];
+      [x, y] = P(); [cx, cy] = a; seg = `Q${a} ${x} ${y}`;
+    } else if (C === "A") { const r = [n(), n(), n(), read(FLAG), read(FLAG)]; [x, y] = P(); seg = `A${r.join(" ")} ${x} ${y}`; }
+    else break;
+    if (!isFinite(x + y) || seg?.includes("NaN") || seg?.includes("undefined")) break;
+    prev = C;
+    if (seg) (runs.at(-1) || runs[runs.push([]) - 1]).push(`M${x0} ${y0}${seg}`);
+  }
+  return runs;
+}
+
 async function loadSvgText(text, name) {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const src = doc.documentElement;
@@ -334,7 +367,7 @@ async function loadSvgText(text, name) {
 
   // Vectors
   const vectors = { cut: [], engrave: [] };
-  const rootInv = svg.getScreenCTM().inverse();
+  const rootInv = svg.getScreenCTM().inverse(), tmp = svg.appendChild(document.createElementNS(svg.namespaceURI, "path"));
   for (const g of svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon")) {
     const cs = getComputedStyle(g);
     if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -343,32 +376,23 @@ async function loadSvgText(text, name) {
     g.setAttribute("data-k40v", "1");
     const M = rootInv.multiply(g.getScreenCTM());
     const unitMm = Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) * Math.sqrt(kx * ky);
-    const L = g.getTotalLength();
-    if (!(L > 0)) continue;
-    const step = SAMPLE_MM / unitMm, n = Math.min(200000, Math.max(2, Math.ceil(L / step)));
-    const realStep = L / n;
-    const at = (l) => g.getPointAtLength(l);
+    if (!(g.getTotalLength() > 0)) continue;
+    const step = SAMPLE_MM / unitMm;
     const toMm = (p) => { const q = new DOMPoint(p.x, p.y).matrixTransform(M); return [(q.x - vb.x) * kx, (q.y - vb.y) * ky]; };
-    // getPointAtLength is float32: ignore gaps under 2% of a step (~0.001 mm) or rounding noise looks like a jump
-    const jumps = (l0, p0, l1, p1) => Math.hypot(p1.x - p0.x, p1.y - p0.y) > (l1 - l0) * 1.5 + realStep * 0.02;
-    let cur = [], prev = null, prevL = 0;
-    for (let i = 0; i <= n; i++) {
-      const l = i * realStep, p = at(l);
-      if (prev && jumps(prevL, prev, l, p)) { // move-to between subpaths: find exactly where it happens
-        let lo = prevL, hi = l, plo = prev, phi = p; // phi: a point known to be past the jump
-        for (let k = 0; k < 30; k++) {
-          const mid = (lo + hi) / 2, pm = at(mid);
-          if (jumps(lo, plo, mid, pm)) { hi = mid; phi = pm; } else { lo = mid; plo = pm; }
-        }
-        cur.push(toMm(plo));
-        if (cur.length > 1) vectors[kind].push(cur);
-        cur = [toMm(phi)];
+    // getPointAtLength re-walks a path from its start on every call, so paths are sampled one segment at a time (else big ones freeze the page)
+    for (const run of g.tagName === "path" ? pathSegments(g.getAttribute("d") || "") : [[null]]) {
+      const cur = [];
+      for (const seg of run) {
+        if (seg) tmp.setAttribute("d", seg);
+        const el = seg ? tmp : g, L = el.getTotalLength();
+        if (!(L > 0)) continue;
+        const n = Math.min(200000, Math.ceil(L / step));
+        for (let i = cur.length ? 1 : 0; i <= n; i++) cur.push(toMm(el.getPointAtLength(i * L / n)));
       }
-      cur.push(toMm(p));
-      prev = p; prevL = l;
+      if (cur.length > 1) vectors[kind].push(cur);
     }
-    if (cur.length > 1) vectors[kind].push(cur);
   }
+  tmp.remove();
   for (const k in vectors) vectors[k] = vectors[k].map((pl) => simplify(pl, SIMPLIFY_MM));
 
   const d = { name, svg, page: { w: wmm, h: hmm }, vb, kx, ky, vectors, scale: 1, x: 0, y: 0 };

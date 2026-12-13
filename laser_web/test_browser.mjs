@@ -86,6 +86,16 @@ try {
   near(job.first[0], 0, "cut starts at design left edge"); near(job.first[1], 0, "cut starts at design top edge");
   near(await ev(`(design.scale = 0.5, buildJob().then(j => j.raster.dpi))`), 1000, "raster dpi at half scale");
 
+  // 2b. Path parser: per-segment paths trace the same geometry as the browser's own path.
+  const segCheck = await ev(`(() => {
+    const d = "m10 10 h5 v5 l-2,3 c1 1 2 2 3 0 s4-4 5 0 q2 3 4 0 t4 0 a3 2 30 016 0 z m5 5 1e1 0 L40 40 40 50 Z M60 60 C70 60 70 70 60 70 S50 80 60 80 Q70 90 80 80 T100 80 A5 5 0 1 1 90 80";
+    const mk = (s) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", s); document.querySelector("svg").appendChild(p); const L = p.getTotalLength(); p.remove(); return L; };
+    const runs = pathSegments(d);
+    return { runs: runs.map((r) => r.length), whole: mk(d), parts: runs.flat().reduce((a, s) => a + mk(s), 0) };
+  })()`);
+  assert.deepEqual(segCheck.runs, [9, 4, 5], "one run per subpath, every segment kept");
+  assert.ok(Math.abs(segCheck.whole - segCheck.parts) < 0.01, `segments trace the path: ${segCheck.whole} vs ${segCheck.parts}`);
+
   // 3. Center on laser head: design center follows the head, survives resize, unticks on manual move.
   await load(TEST_DISC);
   const follow = await ev(`(() => {
