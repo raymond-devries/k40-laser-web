@@ -80,9 +80,17 @@ class DryRun(unittest.TestCase):
     def test_job_returns_head_to_parked_position(self):
         class FakeK40:
             timeout = n_timeouts = 0
-            def __init__(self): self.moves, self.sent = [], 0
-            def rapid_move(self, dx, dy): self.moves.append((dx, dy))
-            def send_data(self, data, *a, **k): self.sent += 1
+            OK, TASK_COMPLETE, TASK_COMPLETE_M3 = 206, 236, 204
+            def __init__(self): self.moves, self.sent, self.moving = [], 0, 0
+            def rapid_move(self, dx, dy):
+                assert not self.moving, "new data sent while the head is still moving"
+                self.moves.append((dx, dy)); self.moving = 3  # busy for 3 status polls
+            def say_hello(self):
+                self.moving = max(0, self.moving - 1)
+                return self.OK if self.moving else self.TASK_COMPLETE
+            def send_data(self, data, *a, **k):
+                assert not self.moving, "job sent while the head is still moving"
+                self.sent += 1
         fake = FakeK40()
         self.laser.k40, self.laser.pos = fake, (100.0, 80.0)  # head parked over the disc center
         spec = {"x": 90, "y": 70, "width": 20, "height": 20,  # design centered on the head
