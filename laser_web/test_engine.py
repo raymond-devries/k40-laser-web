@@ -129,6 +129,8 @@ class DryRun(unittest.TestCase):
                 self.assertAlmostEqual(got, want, delta=10, msg=f"{list(op)}: {(x0, x1, y0, y1)}")
             if "cut" in op:
                 self.assertEqual(end, (0, 0))  # back at the head
+            header = self.egv().split("S1E", 1)[0]  # the M2 board drops moves placed here
+            self.assertRegex(header, r"^ICV[0-9G]*N[RLBT]*$", f"{list(op)}: move in job header")
 
     def test_move_needs_home(self):
         self.laser.k40 = object()  # pretend connected; pos unknown

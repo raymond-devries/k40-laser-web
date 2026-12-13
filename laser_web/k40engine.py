@@ -78,7 +78,10 @@ class Engine(K40["Application"]):
         self.VcutData, self.VengData, self.RengData, self.GcodeData = (K40["ECoord"]() for _ in range(4))
         self.trace_coords = []
         defaults = dict(
-            units="mm", board_name="LASER-M2", inputCSYS=0, HomeUR=0, rotary=0, rapid_feed="0.0",
+            # rotary=1 with LaserRscale 1.0 only changes how rapids are sent: as laser-off feed moves inside
+            # the job (rapid_feed mm/s) instead of a move in the job header, which this M2 board drops
+            # (burns started at the head instead of moving out to the design first).
+            units="mm", board_name="LASER-M2", inputCSYS=0, HomeUR=0, rotary=1, rapid_feed="50",
             mirror=0, rotate=0, negate=0, halftone=0, ht_size=500, engraveUP=0, inside_first=1,
             LaserXscale="1.000", LaserYscale="1.000", LaserRscale="1.000", rast_step="0.002",
             Reng_feed="100", Veng_feed="20", Vcut_feed="10", trace_speed="50", trace_w_laser=0,
