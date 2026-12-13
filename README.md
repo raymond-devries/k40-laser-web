@@ -56,6 +56,28 @@ some other way and run `uv run laser_web/fetch_k40whisperer.py path/to/K40_Whisp
 
 Only one program can use the laser at a time: close K40 Whisperer, MeerK40t, LightBurn and similar first.
 
+## Run on a Raspberry Pi
+
+A Raspberry Pi 3 or newer can sit next to the laser and serve the UI to your network, so any computer
+on your Wi-Fi can open it.
+
+1. On a Mac, put the SD card in and run `sh pi/write-card.sh`. It asks for your Wi-Fi name, password and
+   country and which disk is the card, then downloads Raspberry Pi OS Lite (64-bit), writes it, and adds
+   first-boot settings: hostname `k40`, user `pi` with your SSH key, and your Wi-Fi.
+   A Pi 3 only sees **2.4 GHz** Wi-Fi.
+2. Put the card in the Pi, plug in the laser and power it up. On first boot it joins your Wi-Fi, downloads this
+   project from GitHub and installs it as a service that starts on every boot (about 10 minutes).
+3. Open **http://k40.local:8040** from any computer on your network.
+
+Already have a Pi running Raspberry Pi OS? Install over SSH instead:
+`ssh pi@k40.local 'git clone https://github.com/raymond-devries/k40-laser-web k40 && sh k40/pi/install.sh'`
+
+**Update from GitHub** in the UI pulls the latest `main` and restarts the server.
+Logs: `ssh pi@k40.local journalctl -u k40-laser -f`.
+
+> **Anyone on your network can run the laser** once the server is on the LAN: there is no login.
+> Only do this on a network you trust.
+
 ## Using it
 
 1. **Connect & home.** Connects over USB and moves the head to the home corner.
@@ -85,7 +107,9 @@ node laser_web/test_browser.mjs                      # SVG handling in headless 
 
 | File | What it does |
 |---|---|
-| `laser_web/server.py` | Local web server (127.0.0.1 only) and JSON API |
+| `laser_web/server.py` | Local web server (127.0.0.1 unless `HOST` is set) and JSON API |
+| `pi/write-card.sh` | Write a Raspberry Pi SD card that sets itself up on first boot (macOS) |
+| `pi/install.sh` | Install on a Raspberry Pi as a service that starts on boot |
 | `laser_web/k40engine.py` | Loads K40 Whisperer's job code without its window; head position, bed limits, stop |
 | `laser_web/static/index.html` | The whole browser UI: SVG parsing, bed view, controls |
 | `laser_web/fetch_k40whisperer.py` | Pinned, checksum-verified download of K40 Whisperer's source (run automatically) |

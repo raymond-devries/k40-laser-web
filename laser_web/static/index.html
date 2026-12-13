@@ -118,6 +118,11 @@
       <label class="f">Height (mm)<input type="number" id="bed-h" min="50" max="1000" step="1"></label>
     </div>
   </section>
+  <section aria-labelledby="h-sw">
+    <h2 id="h-sw">Software</h2>
+    <button id="btn-update" title="Install the latest version from GitHub and restart the server">Update from GitHub</button>
+    <div class="muted">Version <span id="version">unknown</span></div>
+  </section>
   <section aria-labelledby="h-run" class="runbar">
     <h2 id="h-run">Run</h2>
     <button id="btn-trace" data-needs="design" title="Run the head around the design box, laser off">Trace outline (laser off)</button>
@@ -176,6 +181,7 @@ function applyStatus(s) {
   $("#conn-dot").className = "dot" + (s.busy ? " busy" : s.connected ? " on" : "");
   $("#btn-connect").textContent = s.connected ? "Reconnect" : "Connect & home";
   $("#msg").textContent = s.message || "";
+  if (s.version) $("#version").textContent = s.version;
   if (s.error && !$("#err").textContent) $("#err").textContent = s.error;
   $("#pos").textContent = s.pos ? `${s.pos[0].toFixed(1)}, ${s.pos[1].toFixed(1)}` : "unknown";
   refreshEnabled();
@@ -202,6 +208,7 @@ function refreshEnabled() {
   $("#btn-head-to-design").disabled = !idle || !design || !status.pos;
   $("#btn-stop").disabled = !status.connected;
   $("#btn-connect").disabled = status.busy;
+  $("#btn-update").disabled = status.busy;
   ["#in-x", "#in-y", "#in-w", "#in-h", "#btn-center", "#btn-actual"].forEach((s) => ($(s).disabled = !design || status.busy));
   if (!status.pos) $("#follow-head").checked = false;
   $("#follow-head").disabled = !design || !status.pos || status.busy;
@@ -516,6 +523,17 @@ $("#btn-connect").onclick = () => act("/api/connect", {});
 $("#btn-home").onclick = () => act("/api/home", {});
 $("#btn-unlock").onclick = () => act("/api/unlock", {});
 $("#btn-stop").onclick = () => act("/api/stop", {});
+$("#btn-update").onclick = async () => {
+  if (!confirm("Install the latest version from GitHub and restart the server?")) return;
+  $("#btn-update").disabled = true;
+  $("#msg").textContent = "Updating…";
+  const r = await act("/api/update", {});
+  if (!r) return;
+  $("#msg").textContent = r.result.message;
+  // Reload once the restarted server answers, to load the new UI too.
+  const back = async () => { try { await fetch("/api/status"); location.reload(); } catch { setTimeout(back, 1000); } };
+  if (r.result.updated) setTimeout(back, 2000);
+};
 $("#btn-head-to-design").onclick = () => act("/api/move", { x: design.x, y: design.y });
 document.querySelectorAll("[data-jog]").forEach((b) => (b.onclick = () => {
   if (!status.pos) return;

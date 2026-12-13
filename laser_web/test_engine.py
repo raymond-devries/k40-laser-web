@@ -102,5 +102,14 @@ class DryRun(unittest.TestCase):
             self.laser.move_to(10, 10)
 
 
+class OriginCheck(unittest.TestCase):
+    def test_same_origin(self):
+        from server import same_origin
+        for host in ("127.0.0.1:8040", "localhost:8040", "k40.local:8040", "192.168.1.20:8040", "[::1]:8040"):
+            self.assertTrue(same_origin(f"http://{host}", host), host)
+        self.assertFalse(same_origin("http://evil.com:8040", "k40.local:8040"))  # cross-site
+        self.assertFalse(same_origin("http://evil.com:8040", "evil.com:8040"))  # DNS rebinding
+
+
 if __name__ == "__main__":
     unittest.main()
