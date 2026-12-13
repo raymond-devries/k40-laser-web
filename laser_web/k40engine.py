@@ -10,7 +10,6 @@ import io
 import os
 import sys
 import threading
-import time
 
 K40_SRC = os.environ.get("K40_SRC") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "vendor", "K40_Whisperer-0.71_src")
@@ -265,17 +264,7 @@ class Laser:
         dy = round((y - self.pos[1]) / MM_PER_IN * 1000.0)
         if dx or dy:
             self.k40.rapid_move(dx, -dy)  # K40 y is up-positive
-            self._wait_move_done()
         self.pos = (self.pos[0] + dx * MM_PER_IN / 1000.0, self.pos[1] + dy * MM_PER_IN / 1000.0)
-
-    def _wait_move_done(self, timeout=20.0):
-        """Block until the controller finishes moving: data sent mid-move (e.g. the job) cuts the move short."""
-        # shortcut: gives up after timeout and carries on, in case a board never reports TASK_COMPLETE after a move
-        k, end = self.k40, time.monotonic() + timeout
-        while time.monotonic() < end and not self.stop[0]:
-            if k.say_hello() in (k.TASK_COMPLETE, k.TASK_COMPLETE_M3, None):
-                return
-            time.sleep(0.05)
 
     def move_to(self, x, y):
         self._need_idle()
