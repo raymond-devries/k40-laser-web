@@ -186,7 +186,7 @@ function applyStatus(s) {
   $("#pos").textContent = s.pos ? `${s.pos[0].toFixed(1)}, ${s.pos[1].toFixed(1)}` : "unknown";
   refreshEnabled();
   drawHead();
-  if (following()) { centerOnHead(); drawDesign(); }
+  if (following()) { centerOnHead(); drawDesign(true); }
 }
 const following = () => $("#follow-head").checked && design && status.pos;
 function centerOnHead() {
@@ -244,7 +244,7 @@ function drawHead() {
   el("path", { d: `M${x - 4},${y}H${x + 4}M${x},${y - 4}V${y + 4}`, stroke: "#e0352b", "stroke-width": 0.35 }, g);
 }
 function designSize() { return { w: design.bbox.w * design.scale, h: design.bbox.h * design.scale }; }
-function drawDesign() {
+function drawDesign(polled) {
   const g = $("#design"); if (!g) return;
   g.innerHTML = "";
   if (!design) return;
@@ -258,8 +258,10 @@ function drawDesign() {
     const d = design.vectors[kind].map((pl) => "M" + pl.map(([x, y]) => `${((x - b.x) * s).toFixed(3)},${((y - b.y) * s).toFixed(3)}`).join("L")).join("");
     if (d) el("path", { d, fill: "none", stroke: color, "stroke-width": 1.2, "vector-effect": "non-scaling-stroke" }, g);
   }
-  $("#in-x").value = design.x.toFixed(1); $("#in-y").value = design.y.toFixed(1);
-  $("#in-w").value = w.toFixed(2); $("#in-h").value = h.toFixed(2);
+  // A status poll must not overwrite a field the user is typing in.
+  const set = (id, v) => { if (!(polled && document.activeElement === $(id))) $(id).value = v; };
+  set("#in-x", design.x.toFixed(1)); set("#in-y", design.y.toFixed(1));
+  set("#in-w", w.toFixed(2)); set("#in-h", h.toFixed(2));
 }
 
 // ---------- SVG loading ----------
